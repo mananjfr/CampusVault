@@ -1,0 +1,161 @@
+import customtkinter as ctk
+import tkinter as tk
+from tkinter import messagebox
+import firebase_admin
+from firebase_admin import credentials, firestore
+from modules import passgen
+
+# --- FIREBASE SETUP ---
+if not firebase_admin._apps:
+    try:
+        cred = credentials.Certificate("serviceAccountKey.json")
+        firebase_admin.initialize_app(cred)
+    except Exception as e:
+        print(f"FIREBASE ERROR: {e}")
+
+class LostAndFoundApp(ctk.CTkToplevel):
+    def __init__(self):
+        super().__init__()
+        
+        self.title("Cloud Portal")
+        self.geometry("900x650")
+        
+        # Connect DB
+        try:
+            self.db = firestore.client()
+        except:
+            messagebox.showerror("Error", "No Database Connection")
+            self.destroy()
+            return
+
+        # Layout: Grid
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # --- TABS ---
+        self.tabview = ctk.CTkTabview(self, width=800, height=600)
+        self.tabview.pack(padx=20, pady=20, fill="both", expand=True)
+        
+        self.tabview.add("Report Item")
+        self.tabview.add("Global Feed")
+        
+        # Setup the two screens
+        self.setup_report_tab()
+        self.setup_feed_tab()
+
+    def setup_report_tab(self):
+        """Clean Modern Input Form"""
+        tab = self.tabview.tab("Report Item")
+        
+        # Header
+        ctk.CTkLabel(tab, text="Submit New Item", font=("Roboto", 20, "bold")).pack(pady=20)
+        
+        # Frame for inputs
+        frame = ctk.CTkFrame(tab)
+        frame.pack(pady=10, padx=20, fill="x")
+
+        # Inputs
+        self.cat_var = ctk.CTkComboBox(frame, values=["Electronics", "Keys", "Wallet", "ID Card", "Other"], width=300)
+        self.cat_var.pack(pady=10)
+        self.cat_var.set("Select Category")
+
+        self.loc_entry = ctk.CTkEntry(frame, placeholder_text="Location Found (e.g. Library)", width=300)
+        self.loc_entry.pack(pady=10)
+
+        self.contact_entry = ctk.CTkEntry(frame, placeholder_text="Contact Info (Email/Phone)", width=300)
+        self.contact_entry.pack(pady=10)
+
+        # Token Generation
+        token_frame = ctk.CTkFrame(frame, fg_color="transparent")
+        token_frame.pack(pady=10)
+        
+        self.token_entry = ctk.CTkEntry(token_frame, placeholder_text="Claim Token", width=180)
+        self.token_entry.pack(side="left", padx=5)
+        
+        btn_gen = ctk.CTkButton(token_frame, text="Generate", width=100, command=self.generate_token, fg_color="#3B8ED0")
+        btn_gen.pack(side="left", padx=5)
+
+        # Submit
+        ctk.CTkButton(tab, text="Upload to Cloud ☁️", command=self.upload, 
+                      width=300, height=50, fg_color="#2CC985", hover_color="#229A65",
+                      font=("Roboto", 16, "bold")).pack(pady=30)
+
+    def setup_feed_tab(self):
+        """Scrollable List of 'Cards' instead of a boring table"""
+        tab = self.tabview.tab("Global Feed")
+        
+        # Refresh Button
+        ctk.CTkButton(tab, text="🔄 Refresh Live Feed", command=self.load_feed).pack(pady=10)
+        
+        # Scrollable Area
+        self.scroll_frame = ctk.CTkScrollableFrame(tab, width=700, height=450)
+        self.scroll_frame.pack(pady=10, fill="both", expand=True)
+        
+        self.load_feed()
+
+    def generate_token(self):
+        token = passgen.generate_password("ITEM", length=8, use_symbols=False)
+        self.token_entry.delete(0, tk.END)
+        self.token_entry.insert(0, token)
+
+    def upload(self):
+        data = {
+            "category": self.cat_var.get(),
+            "location": self.loc_entry.get(),
+            "contact": self.contact_entry.get(),
+            "token": self.token_entry.get()
+        }
+        
+        if data["category"] == "Select Category" or not data["token"]:
+            messagebox.showwarning("Incomplete", "Category and Token required.")
+            return
+
+        try:
+            self.db.collection('lost_items').add(data)
+            messagebox.showinfo("Success", "Uploaded to Google Cloud!")
+            # Reset fields
+            self.loc_entry.delete(0, tk.END)
+            self.token_entry.delete(0, tk.END)
+            self.load_feed() # Update feed immediately
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+
+    def load_feed(self):
+        # 1. Clear existing cards
+        for widget in self.scroll_frame.winfo_children():
+            widget.destroy()
+
+        # 2. Fetch from Firebase
+        try:
+            docs = self.db.collection('lost_items').stream()
+            
+            # 3. Create a 'Card' for each item
+            for doc in docs:
+                d = doc.to_dict()
+                self.create_item_card(d)
+        except Exception as e:
+            print(e)
+
+    def create_item_card(self, data):
+        """Creates a nice looking box for each item"""
+        card = ctk.CTkFrame(self.scroll_frame)
+        card.pack(pady=5, padx=10, fill="x")
+        
+        # Left side: Icon/Category
+        ctk.CTkLabel(card, text="📦 " + data.get('category', '?'), 
+                     font=("Roboto", 16, "bold")).pack(side="left", padx=20)
+        
+        # Middle: Details
+        details = ctk.CTkFrame(card, fg_color="transparent")
+        details.pack(side="left", padx=10)
+        ctk.CTkLabel(details, text=f"Loc: {data.get('location', '?')}", text_color="gray").pack(anchor="w")
+        ctk.CTkLabel(details, text=f"Contact: {data.get('contact', '?')}", text_color="gray").pack(anchor="w")
+        
+        # Right side: Token
+        ctk.CTkButton(card, text=f"ID: {data.get('token', '?')}", 
+                      state="disabled", fg_color="transparent", border_width=1,
+                      text_color="white", width=120).pack(side="right", padx=20, pady=10)
+
+def run_lost_and_found():
+    app = LostAndFoundApp()
+    app.mainloop()
