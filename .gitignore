@@ -16,3 +16,6 @@ output/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Training data (do not upload)
+training/
