@@ -1,4 +1,4 @@
-# Smart Campus System (`lostInZero`)
+# CampusVault
 
 A Python desktop application built with CustomTkinter that combines face-recognition authentication, a campus Lost & Found portal backed by Firebase Firestore, and a built-in password generator.
 
